@@ -196,7 +196,41 @@ impl Repository {
         Ok(commit_id)
     }
     pub fn checkout(&mut self, branch_name: &BranchName, fs: &mut dyn FileSystem) -> Result<(), CheckoutError> {
-        todo!()
+        if !self.staged.is_empty() {
+            return Err(CheckoutError::UncommittedChanges);
+        }
+
+        let target_head: CommitId = match self.branches.get(branch_name) {
+            Some(head) => *head,
+            None => return Err(CheckoutError::BranchNotFound),
+        };
+        let current_head = self.current_branch().head;
+        let current_files: &HashMap<PathBuf, String> = &self.commits.get(&current_head).unwrap().files;
+        let target_files: &HashMap<PathBuf, String> = &self.commits.get(&target_head).unwrap().files;
+
+        for path in current_files.keys() {
+            if !target_files.contains_key(path) {
+                if let Err(error) = fs.unlink(path) {
+                    return Err(CheckoutError::IoError(error.kind()));
+                }
+            }
+        }
+
+        for (path, content) in target_files {
+            if current_files.get(path) != Some(content) {
+                let mut file = match fs.open_write(path) {
+                    Ok(file) => file,
+                    Err(error) => return Err(CheckoutError::IoError(error.kind())),
+                };
+
+                if let Err(error) = file.write_all(content.as_bytes()) {
+                    return Err(CheckoutError::IoError(error.kind()));
+                }
+            }
+        }
+
+        self.current_branch = branch_name.clone();
+        Ok(())
     }
     pub fn diff(&self, left_id: CommitId, right_id: CommitId) -> Result<Vec<DiffEntry<'_>>, InvalidCommit> {
         todo!()

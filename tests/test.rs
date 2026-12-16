@@ -315,3 +315,25 @@ fn test_commit_success() {
     assert_ne!(repo.current_branch().head, old_head);
     assert_eq!(repo.current_branch().head, CommitId(1));
 }
+
+#[test]
+fn test_checkout_uncommitted_changes() {
+    let mut repo: Repository = Repository::init("main");
+
+    let path: PathBuf = PathBuf::from("file.txt");
+    let fs: MockFs = MockFs {
+        files: [
+            (path.clone(), FileState::Existing(b"Hello".to_vec())),
+        ].into(),
+    };
+
+    repo.stage_change(&path, &fs).unwrap();
+
+    let result: Result<(), CheckoutError> = repo.checkout(&BranchName("main".to_string()), &mut {
+        MockFs {
+            files: BTreeMap::new(),
+        }
+    });
+
+    assert_eq!(result, Err(CheckoutError::UncommittedChanges));
+}
