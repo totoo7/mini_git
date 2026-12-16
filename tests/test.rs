@@ -218,3 +218,100 @@ fn test_diff() {
         ],
     );
 }
+
+// ----------------- other tests ----------------- //
+#[test]
+fn test_init() {
+    let repo: Repository = Repository::init("main");
+    assert_eq!(
+        repo.current_branch().name,
+        BranchName("main".to_string())
+    );
+    assert_eq!(
+        repo.branch("main"),
+        Some(repo.current_branch())
+    );
+}
+
+#[test]
+fn test_new_branch() {
+    let mut repo: Repository = Repository::init("main");
+    let new_branch: BranchName = repo.new_branch("develop").unwrap();
+    assert_eq!(new_branch, BranchName("develop".to_string()));
+    assert_eq!(
+        repo.branch("develop").unwrap().head,
+        repo.current_branch().head
+    );
+    assert_eq!(
+        repo.current_branch().name,
+        BranchName("main".to_string())
+    );
+}
+
+#[test]
+fn test_duplicate_branch() {
+    let mut repo: Repository = Repository::init("main");
+    assert!(repo.new_branch("main").is_err());
+}
+
+#[test]
+fn test_commit_empty_message() {
+    let mut repo: Repository = Repository::init("main");
+    let result: Result<CommitId, CommitError> = repo.commit("");
+    assert_eq!(result, Err(CommitError::EmptyMessage));
+}
+
+#[test]
+fn test_commit_no_changes() {
+    let mut repo: Repository = Repository::init("main");
+    let result: Result<CommitId, CommitError> = repo.commit("First commit");
+    assert_eq!(result, Err(CommitError::NoChanges));
+}
+
+#[test]
+fn test_stage_existing_file() {
+    let mut repo: Repository = Repository::init("main");
+    let path: PathBuf = PathBuf::from("file.txt");
+    let mut fs: MockFs = MockFs { files: BTreeMap::new() };
+    fs.files.insert(path.clone(), FileState::Existing(b"Hello".to_vec()));
+    assert_eq!(repo.stage_change(&path, &fs), Ok(()));
+}
+
+#[test]
+fn test_stage_deleted_file() {
+    let mut repo: Repository = Repository::init("main");
+    let path: PathBuf = PathBuf::from("file.txt");
+    let mut fs: MockFs = MockFs { files: BTreeMap::new() };
+    fs.files.insert(path.clone(), FileState::Deleted);
+    assert_eq!(repo.stage_change(&path, &fs), Ok(()));
+}
+
+#[test]
+fn test_stage_same_file_twice() {
+    let mut repo: Repository = Repository::init("main");
+    let path: PathBuf = PathBuf::from("file.txt");
+    let mut fs: MockFs = MockFs { files: BTreeMap::new() };
+    fs.files.insert(path.clone(), FileState::Existing(b"First".to_vec()));
+    assert_eq!(repo.stage_change(&path, &fs), Ok(()));
+    fs.files.insert(path.clone(),FileState::Modified(b"Second".to_vec()));
+    assert_eq!(repo.stage_change(&path, &fs), Ok(()));
+}
+
+#[test]
+fn test_commit_success() {
+    let mut repo: Repository = Repository::init("main");
+    let path: PathBuf = PathBuf::from("file.txt");
+    let mut fs: MockFs = MockFs {
+        files: BTreeMap::new(),
+    };
+    fs.files.insert(path.clone(),FileState::Existing(b"Hello".to_vec()));
+
+    assert_eq!(repo.stage_change(&path, &fs), Ok(()));
+
+    let old_head: CommitId = repo.current_branch().head;
+    let result: Result<CommitId, CommitError> = repo.commit("First commit");
+
+    assert_eq!(result, Ok(CommitId(1)));
+    assert_ne!(repo.current_branch().head, old_head);
+    assert_eq!(repo.current_branch().head, CommitId(1));
+}

@@ -1,7 +1,7 @@
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -141,10 +141,59 @@ impl Repository {
         Branch { name: self.current_branch.clone(), head }
     }
     pub fn stage_change(&mut self, path: &Path, fs: &dyn FileSystem) -> Result<(), StageError> {
-        todo!()
+        let staged_value: Option<String> = match fs.open_read(path) {
+            Ok(mut file) => {
+                let mut content: String = String::new();
+                match file.read_to_string(&mut content) {
+                    Ok(_) => Some(content),
+                    Err(error) => {
+                        if error.kind() == io::ErrorKind::InvalidData {
+                            return Err(StageError::InvalidUtf8);
+                        } else {
+                            return Err(StageError::IoError(error.kind()));
+                        }
+                    }
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(StageError::IoError(error.kind())),
+        };
+
+        self.staged.insert(path.to_path_buf(), staged_value);
+        Ok(())
     }
     pub fn commit(&mut self, message: &str) -> Result<CommitId, CommitError> {
-        todo!()
+        if message.is_empty() {
+            return Err(CommitError::EmptyMessage);
+        }
+
+        if self.staged.is_empty() {
+            return Err(CommitError::NoChanges);
+        }
+
+        let parent_id: CommitId = self.current_branch().head;
+        let mut files: HashMap<PathBuf, String> = self.commits.get(&parent_id).unwrap().files.clone();
+
+        for (path, content) in &self.staged {
+            match content {
+                Some(content) => {
+                    files.insert(path.clone(), content.clone());
+                }
+                None => {
+                    files.remove(path);
+                }
+            }
+        }
+
+        let commit_id: CommitId = CommitId(self.next_commit_id);
+        let new_commit: Commit = Commit { parent: Some(parent_id), message: message.to_string(), files };
+        self.commits.insert(commit_id, new_commit);
+
+        self.branches.insert(self.current_branch.clone(), commit_id);
+        self.next_commit_id += 1;
+        self.staged.clear();
+
+        Ok(commit_id)
     }
     pub fn checkout(&mut self, branch_name: &BranchName, fs: &mut dyn FileSystem) -> Result<(), CheckoutError> {
         todo!()
